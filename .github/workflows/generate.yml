@@ -22,10 +22,10 @@ jobs:
       - name: Download word lists
         run: |
           curl --fail --location --silent --show-error \
-            https://githubusercontent.com \
+            "https://githubusercontent.com" \
             --output common_words.txt
           curl --fail --location --silent --show-error \
-            https://githubusercontent.com \
+            "https://githubusercontent.com" \
             --output all_words.txt
           test -s common_words.txt
           test -s all_words.txt
