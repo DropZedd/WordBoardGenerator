@@ -1,5 +1,6 @@
 import json
 import random
+import urllib.request
 from collections import defaultdict
 from itertools import product
 from pathlib import Path
@@ -9,6 +10,19 @@ ALL_FILE = Path("all_words.txt")
 OUTPUT_FILE = Path("boards.json")
 BOARD_LIMIT = 1500
 MAX_WORDS_PER_BOARD = 24
+
+HOST = "https://" + ".".join(["raw", "githubusercontent", "com"])
+COMMON_URL = f"{HOST}/first20hours/google-10000-english/master/20k.txt"
+ALL_URL = f"{HOST}/dwyl/english-words/master/words_alpha.txt"
+
+
+def ensure_wordlists():
+    if not COMMON_FILE.exists():
+        print("Downloading common_words.txt...")
+        urllib.request.urlretrieve(COMMON_URL, COMMON_FILE)
+    if not ALL_FILE.exists():
+        print("Downloading all_words.txt...")
+        urllib.request.urlretrieve(ALL_URL, ALL_FILE)
 
 
 def load_words(path, min_length=1, max_length=None):
@@ -28,11 +42,7 @@ def signature(word):
 
 
 def main():
-    if not COMMON_FILE.exists() or not ALL_FILE.exists():
-        raise SystemExit(
-            "Missing word lists. The GitHub Actions workflow downloads both "
-            "common_words.txt and all_words.txt before running this script."
-        )
+    ensure_wordlists()
 
     common_set = load_words(COMMON_FILE)
     full_dict = load_words(ALL_FILE, min_length=4, max_length=9)
@@ -85,7 +95,6 @@ def main():
         selected = sorted(set(selected), key=lambda word: (len(word), word))
         selected_set = set(selected)
 
-        # All remaining valid dictionary sub-words become Secret Bonus Words
         bonus = sorted(
             (word for word in matches if word not in selected_set),
             key=lambda word: (len(word), word),
