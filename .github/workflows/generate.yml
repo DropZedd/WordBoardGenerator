@@ -19,17 +19,6 @@ jobs:
         with:
           python-version: "3.12"
 
-      - name: Download word lists
-        run: |
-          curl --fail --location --silent --show-error \
-            "https://githubusercontent.com" \
-            --output common_words.txt
-          curl --fail --location --silent --show-error \
-            "https://githubusercontent.com" \
-            --output all_words.txt
-          test -s common_words.txt
-          test -s all_words.txt
-
       - name: Generate boards
         run: python generate_boards.py
 
