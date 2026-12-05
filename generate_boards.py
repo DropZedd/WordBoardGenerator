@@ -5,34 +5,47 @@ from collections import defaultdict
 from itertools import product
 from pathlib import Path
 
-COMMON_FILE = Path("common_words.txt")
+FREQ_FILE = Path("freq_words.txt")
+COMMON20K_FILE = Path("common_words.txt")
 ALL_FILE = Path("all_words.txt")
 OUTPUT_FILE = Path("boards.json")
 BOARD_LIMIT = 1500
 MAX_WORDS_PER_BOARD = 24
 
 HOST = "https://" + ".".join(["raw", "githubusercontent", "com"])
-COMMON_URL = f"{HOST}/first20hours/google-10000-english/master/20k.txt"
+FREQ_URL = f"{HOST}/first20hours/google-10000-english/master/google-10000-english-usa-no-swears.txt"
+COMMON20K_URL = f"{HOST}/first20hours/google-10000-english/master/20k.txt"
 ALL_URL = f"{HOST}/dwyl/english-words/master/words_alpha.txt"
 
 
 def ensure_wordlists():
-    if not COMMON_FILE.exists():
+    if not FREQ_FILE.exists():
+        print("Downloading freq_words.txt...")
+        urllib.request.urlretrieve(FREQ_URL, FREQ_FILE)
+    if not COMMON20K_FILE.exists():
         print("Downloading common_words.txt...")
-        urllib.request.urlretrieve(COMMON_URL, COMMON_FILE)
+        urllib.request.urlretrieve(COMMON20K_URL, COMMON20K_FILE)
     if not ALL_FILE.exists():
         print("Downloading all_words.txt...")
         urllib.request.urlretrieve(ALL_URL, ALL_FILE)
 
 
-def load_words(path, min_length=1, max_length=None):
+def load_ranked_words(path, min_length=4, max_length=9):
+    ranks = {}
+    with path.open(encoding="utf-8") as file:
+        for idx, line in enumerate(file):
+            word = line.strip().upper()
+            if word.isalpha() and min_length <= len(word) <= max_length and word not in ranks:
+                ranks[word] = idx
+    return ranks
+
+
+def load_words(path, min_length=4, max_length=9):
     words = set()
     with path.open(encoding="utf-8") as file:
         for line in file:
             word = line.strip().upper()
-            if word.isalpha() and len(word) >= min_length and (
-                max_length is None or len(word) <= max_length
-            ):
+            if word.isalpha() and min_length <= len(word) <= max_length:
                 words.add(word)
     return words
 
@@ -44,17 +57,24 @@ def signature(word):
 def main():
     ensure_wordlists()
 
-    common_set = load_words(COMMON_FILE)
+    # Top 10k everyday words keep exact popularity rank (0 .. 9999)
+    freq_ranks = load_ranked_words(FREQ_FILE, min_length=4, max_length=9)
+    # 20k list fills in everyday words ranked 10,000 .. 29,999
+    common20k_ranks = load_ranked_words(COMMON20K_FILE, min_length=4, max_length=9)
+    for word, idx in common20k_ranks.items():
+        if word not in freq_ranks:
+            freq_ranks[word] = 10000 + idx
+
     full_dict = load_words(ALL_FILE, min_length=4, max_length=9)
-    valid_words = full_dict
 
     words_by_signature = defaultdict(list)
-    for word in valid_words:
+    for word in full_dict:
         words_by_signature[signature(word)].append(word)
 
+    # Only use clean, recognizable 6-8 letter everyday words as board roots
     root_candidates = sorted(
-        word for word in common_set
-        if 6 <= len(word) <= 8 and word in valid_words
+        word for word, rank in freq_ranks.items()
+        if 6 <= len(word) <= 8 and rank < 12000 and word in full_dict
     )
     random.shuffle(root_candidates)
 
@@ -73,44 +93,45 @@ def main():
             )
             matches.update(words_by_signature.get(candidate_signature, ()))
 
-        common_matches = sorted(
-            (word for word in matches if word in common_set),
-            key=lambda word: (len(word), word),
-        )
-        obscure_matches = sorted(
-            (word for word in matches if word not in common_set),
-            key=lambda word: (len(word), word),
+        # Sort ALL matching words by real everyday frequency FIRST!
+        # Known common words come first (by rank), obscure dictionary words come last.
+        ranked_matches = sorted(
+            matches,
+            key=lambda w: (freq_ranks.get(w, 999999), len(w), w)
         )
 
-        selected = common_matches[:MAX_WORDS_PER_BOARD]
-        if len(selected) < 12:
-            selected += obscure_matches[: max(0, 18 - len(selected))]
+        # Require at least 10 genuinely common words on every board
+        common_count = sum(1 for w in ranked_matches if w in freq_ranks)
+        if common_count < 10:
+            continue
 
+        # Take the top 24 most common/recognizable words for the board
+        selected = ranked_matches[:MAX_WORDS_PER_BOARD]
+
+        # Always guarantee the full root word is on the board
         if root not in selected:
-            if selected:
-                selected[-1] = root
-            else:
-                selected = [root]
+            selected[-1] = root
 
-        selected = sorted(set(selected), key=lambda word: (len(word), word))
+        # Now sort the 24 chosen board words by length then alphabetically for display
+        selected = sorted(set(selected), key=lambda w: (len(w), w))
         selected_set = set(selected)
 
+        # Everything else valid in the dictionary becomes a true Secret Bonus Word
         bonus = sorted(
-            (word for word in matches if word not in selected_set),
-            key=lambda word: (len(word), word),
+            (w for w in matches if w not in selected_set),
+            key=lambda w: (len(w), w)
         )
 
-        if len(selected) >= 8:
-            boards.append({
-                "root": root,
-                "words": selected,
-                "bonus": bonus,
-            })
+        boards.append({
+            "root": root,
+            "words": selected,
+            "bonus": bonus,
+        })
 
     with OUTPUT_FILE.open("w", encoding="utf-8") as output:
         json.dump(boards, output, ensure_ascii=False, separators=(",", ":"))
 
-    print(f"Generated {len(boards)} boards from {len(root_candidates)} root candidates.")
+    print(f"Generated {len(boards)} frequency-ranked boards.")
     print(f"Saved output to {OUTPUT_FILE} ({OUTPUT_FILE.stat().st_size:,} bytes).")
 
 
