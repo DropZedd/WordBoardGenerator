@@ -38,8 +38,6 @@ def main():
     full_dict = load_words(ALL_FILE, min_length=4, max_length=9)
     valid_words = full_dict
 
-    # Index words by their sorted letters. This avoids scanning the entire
-    # dictionary for every root while producing the same letter-multiset matches.
     words_by_signature = defaultdict(list)
     for word in valid_words:
         words_by_signature[signature(word)].append(word)
@@ -56,9 +54,6 @@ def main():
         limits = [root.count(char) for char in letters]
         matches = set()
 
-        # Every valid sub-multiset of the root's letters maps directly to
-        # possible dictionary words. No letters can be used more often than
-        # they appear in the root.
         for counts in product(*(range(limit + 1) for limit in limits)):
             word_length = sum(counts)
             if not 4 <= word_length <= len(root):
@@ -88,9 +83,20 @@ def main():
                 selected = [root]
 
         selected = sorted(set(selected), key=lambda word: (len(word), word))
+        selected_set = set(selected)
+
+        # All remaining valid dictionary sub-words become Secret Bonus Words
+        bonus = sorted(
+            (word for word in matches if word not in selected_set),
+            key=lambda word: (len(word), word),
+        )
 
         if len(selected) >= 8:
-            boards.append({"root": root, "words": selected})
+            boards.append({
+                "root": root,
+                "words": selected,
+                "bonus": bonus,
+            })
 
     with OUTPUT_FILE.open("w", encoding="utf-8") as output:
         json.dump(boards, output, ensure_ascii=False, separators=(",", ":"))
