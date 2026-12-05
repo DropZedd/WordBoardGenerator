@@ -57,9 +57,7 @@ def signature(word):
 def main():
     ensure_wordlists()
 
-    # Top 10k everyday words keep exact popularity rank (0 .. 9999)
     freq_ranks = load_ranked_words(FREQ_FILE, min_length=4, max_length=9)
-    # 20k list fills in everyday words ranked 10,000 .. 29,999
     common20k_ranks = load_ranked_words(COMMON20K_FILE, min_length=4, max_length=9)
     for word, idx in common20k_ranks.items():
         if word not in freq_ranks:
@@ -71,7 +69,6 @@ def main():
     for word in full_dict:
         words_by_signature[signature(word)].append(word)
 
-    # Only use clean, recognizable 6-8 letter everyday words as board roots
     root_candidates = sorted(
         word for word, rank in freq_ranks.items()
         if 6 <= len(word) <= 8 and rank < 12000 and word in full_dict
@@ -93,30 +90,32 @@ def main():
             )
             matches.update(words_by_signature.get(candidate_signature, ()))
 
-        # Sort ALL matching words by real everyday frequency FIRST!
-        # Known common words come first (by rank), obscure dictionary words come last.
         ranked_matches = sorted(
             matches,
             key=lambda w: (freq_ranks.get(w, 999999), len(w), w)
         )
 
-        # Require at least 10 genuinely common words on every board
         common_count = sum(1 for w in ranked_matches if w in freq_ranks)
         if common_count < 10:
             continue
 
-        # Take the top 24 most common/recognizable words for the board
-        selected = ranked_matches[:MAX_WORDS_PER_BOARD]
+        # Keep ordered strictly by real everyday popularity (#1 most common first)
+        selected = []
+        seen = set()
+        for w in ranked_matches:
+            if w not in seen:
+                seen.add(w)
+                selected.append(w)
+            if len(selected) == MAX_WORDS_PER_BOARD:
+                break
 
-        # Always guarantee the full root word is on the board
-        if root not in selected:
-            selected[-1] = root
-
-        # Now sort the 24 chosen board words by length then alphabetically for display
-        selected = sorted(set(selected), key=lambda w: (len(w), w))
+        # Guarantee the root word is inside the top 10 so Level 1 (12 slots) always gets it
+        if root in selected:
+            selected.remove(root)
+        selected.insert(min(9, len(selected)), root)
+        selected = selected[:MAX_WORDS_PER_BOARD]
         selected_set = set(selected)
 
-        # Everything else valid in the dictionary becomes a true Secret Bonus Word
         bonus = sorted(
             (w for w in matches if w not in selected_set),
             key=lambda w: (len(w), w)
@@ -131,7 +130,7 @@ def main():
     with OUTPUT_FILE.open("w", encoding="utf-8") as output:
         json.dump(boards, output, ensure_ascii=False, separators=(",", ":"))
 
-    print(f"Generated {len(boards)} frequency-ranked boards.")
+    print(f"Generated {len(boards)} popularity-ordered boards.")
     print(f"Saved output to {OUTPUT_FILE} ({OUTPUT_FILE.stat().st_size:,} bytes).")
 
 
